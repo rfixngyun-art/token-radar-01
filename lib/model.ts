@@ -120,6 +120,7 @@ export interface BoardRow {
     age_days: number | null;
   };
   farm_steps: string[];
+  explain: string;
 }
 
 /** The dashboard's compact view of one row, with farm plans generated in the page. */
@@ -169,6 +170,7 @@ export interface RadarData {
   comps: CategoryComp[];
   rows: RadarRow[];
   live: LiveRow[];
+  comp_notes: string[];
 }
 
 /** Why the snapshot is not one this model can score. */
@@ -336,6 +338,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
       age_days: s.age,
     },
     farm_steps: farmSteps(s.p, s.age).map(stepText),
+    explain: explainBoardRow(s.p, s),
   }));
 }
 
@@ -536,6 +539,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     comps: [...comps.byCategory.values()],
     rows: board.map(radarRow),
     live,
+    comp_notes: explainComps(comps),
   };
   return { board, radar };
 }
@@ -610,4 +614,54 @@ export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null
 /** A compact data.js: the dashboard's whole dataset as one script, no fetch and no network. */
 export function dataScript(radar: RadarData): string {
   return `window.RADAR=${JSON.stringify(radar)};\n`;
+}
+
+/** A dollar amount as a short human string: $1,234,567, no decimals, no cents. */
+export function formatUsd(amount: number): string {
+  const whole = Math.trunc(amount);
+  const sign = whole < 0 ? '-' : '';
+  const digits = String(Math.abs(whole)).split('');
+  const groups: string[] = [];
+  for (let i = digits.length; i > 0; i -= 3) {
+    groups.unshift(digits.slice(Math.max(0, i - 3), i).join(''));
+  }
+  return `${sign}$${groups.join(',')}`;
+}
+
+/** One word for a row's 7-day growth, so the explanation reads like a person wrote it. */
+export function growthLabel(growthPct: number): string {
+  if (growthPct >= 25) return 'surging';
+  if (growthPct >= 8) return 'growing fast';
+  if (growthPct >= 0) return 'growing';
+  if (growthPct >= -8) return 'cooling off';
+  return 'falling';
+}
+
+/** One sentence saying why a row ranks where it does: its multiple, its growth, its age.
+ *  The sentence is data, not display: it rides in board.json so a reader can audit a rank
+ *  without re-running the model, and it never changes the rank itself. */
+export function explainBoardRow(
+  p: SnapshotProtocol,
+  s: { implied: number; multiple: number; compMedian: number; compN: number; growthPct: number; growthMult: number; maturityMult: number; age: number | null },
+): string {
+  const compPart = s.compN > 0
+    ? `a ${round4(s.multiple)}x multiple from ${s.compN} listed ${p.category ?? 'unlabelled'} comp${s.compN === 1 ? '' : 's'} (median ${formatUsd(s.compMedian)})`
+    : `the global ${round4(s.multiple)}x multiple (no listed ${p.category ?? 'unlabelled'} comps)`;
+  const growthPart = `${growthLabel(s.growthPct)} ${s.growthPct.toFixed(1)}% over 7 days, a ${round4(s.growthMult)}x growth factor`;
+  const agePart = s.age === null
+    ? 'with no listing date on record'
+    : `listed ${s.age} days ago, a ${round4(s.maturityMult)}x maturity factor`;
+  return `${p.name} implies ${formatUsd(s.implied)} from ${formatUsd(p.tvl_usd)} TVL at ${compPart}, ${growthPart}, ${agePart}.`;
+}
+
+/** One line per category saying what its comps imply, for the dashboard's data file.
+ *  The notes are audit text only: they ride in data.js and never move a rank. */
+export function explainComps(comps: { global: number; byCategory: Map<string, CategoryComp> }): string[] {
+  const notes: string[] = [];
+  const cats = [...comps.byCategory.values()].sort((a, b) => b.median - a.median);
+  for (const c of cats) {
+    notes.push(`${c.category}: ${c.comps} listed comp${c.comps === 1 ? '' : 's'}, median ${formatUsd(c.median)}, multiple ${round4(c.multiple)}x.`);
+  }
+  notes.push(`Global: ${cats.length} categories, multiple ${round4(comps.global)}x.`);
+  return notes;
 }

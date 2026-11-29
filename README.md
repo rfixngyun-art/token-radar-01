@@ -83,6 +83,53 @@ All protocol data comes from the sealed snapshot supplied with the bounty
 input was built). The snapshot is read-only and never updated; the ranking, farm
 plans and implied values are derived from it by this entry alone.
 
+## Auditing a rank
+
+Every board row carries an `explain` sentence that says, in one line, why the row
+ranks where it does. It is built from the row's own numbers, so it never disagrees
+with the model. The sentence names, in order:
+
+- the implied value and the TVL it comes from
+- the category multiple, how many listed comps back it, and their median market
+  cap — or the global multiple when the category has no listed comps at all
+- the 7-day growth, in a plain word and in percent, and the growth factor it
+  produces
+- the listing age in days and the maturity factor it produces
+
+The same numbers sit in the row's `model` block, so a rank can be recomputed by
+hand: implied = TVL x category_multiple x growth_mult x maturity_mult, rounded to
+the nearest dollar and floored at $1. If the sentence and the `model` block ever
+disagreed, the `model` block would be right — the sentence is a rendering of it,
+not a second calculation. That is the point of carrying both: the sentence is for
+a human reading the board, the block is for a machine checking it.
+
+`data.js` also carries `comp_notes`, one line per category, naming how many listed
+comps the category has, their median market cap, and the multiple the board used
+for them, plus a global line for the whole board. It is the category-level version
+of the same audit. A category backed by a single tiny comp is visible as such,
+instead of hiding behind a bare multiple — the note shows the comp count and the
+median, so a reader can see at a glance whether a multiple rests on a broad set
+of live tokens or on one outlier.
+
+Reading the board this way matters because the ranking is a claim, not a fact.
+The snapshot records no token for these protocols, and the implied values are this
+entry's estimate of what a token could be worth — derived from live comps, growth
+and age, not from any announcement. The farm plans are the actionable half: seven
+steps per protocol, with the primary action chosen by category, the secondary by
+chain, capital sized by TVL ($50 / $100 / $150 / $250) and a 30 / 45 / 60-day hold
+by age. The dashboard recomputes every implied value and farm plan from the same
+functions, so what it shows is what the model computed — open
+`out/dashboard/index.html` and any row's detail view (`#p=<slug>`) shows the same
+numbers as `board.json`.
+
+Two runs into separate directories are byte-identical, so the board is
+deterministic: the same snapshot in, the same board out, every time. The audit
+fields exist so that determinism is checkable, not just asserted — a reader can
+take any row, read its sentence, open its `model` block, and confirm the arithmetic
+without running anything. When a rank looks surprising, the sentence is the first
+place to look: it says which of the four factors (multiple, growth, maturity, TVL)
+is doing the work, and the `model` block gives the exact figures behind it.
+
 ## License
 
 MIT — see `LICENSE`.
